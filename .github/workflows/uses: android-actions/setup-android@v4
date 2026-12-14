@@ -28,9 +28,19 @@ jobs:
 
       - name: Check Project Files
         run: |
+          echo "Checking project files..."
           ls -la
-          test -f gradlew || exit 1
-          test -f settings.gradle -o -f settings.gradle.kts || exit 1
+
+          if [ ! -f gradlew ]; then
+            echo "ERROR: gradlew not found"
+            exit 1
+          fi
+
+          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            echo "ERROR: Gradle settings file not found"
+            exit 1
+          fi
+
           chmod +x gradlew
 
       - name: Build APK
