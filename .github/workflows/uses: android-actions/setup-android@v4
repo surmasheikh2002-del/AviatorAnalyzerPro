@@ -22,23 +22,18 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Check Gradle Wrapper
+      - name: Check Project Files
         run: |
           ls -la
-          if [ ! -f gradlew ]; then
-            echo "ERROR: gradlew not found"
-            exit 1
-          fi
+          test -f gradlew || exit 1
+          test -f settings.gradle -o -f settings.gradle.kts || exit 1
           chmod +x gradlew
 
-      - name: Build Debug APK
+      - name: Build APK
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
