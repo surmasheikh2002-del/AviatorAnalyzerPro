@@ -22,33 +22,24 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+        uses: android-actions/setup-android@v4
 
-      - name: Check Project Files
+      - name: Install SDK Packages
         run: |
-          echo "Checking project files..."
-          ls -la
-
-          if [ ! -f gradlew ]; then
-            echo "ERROR: gradlew not found"
-            exit 1
-          fi
-
-          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
-            echo "ERROR: Gradle settings file not found"
-            exit 1
-          fi
-
-          chmod +x gradlew
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            echo "Gradle wrapper not found"
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AviatorAnalyzerPro-APK
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
