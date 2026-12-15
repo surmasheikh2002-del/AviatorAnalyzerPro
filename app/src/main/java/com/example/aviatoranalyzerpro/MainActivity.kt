@@ -14,7 +14,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var report: TextView
     private lateinit var browser: WebView
-    private val resources = linkedSetOf<String>()
+    private val resourceUrls = linkedSetOf<String>()
     private val details = linkedMapOf<String, String>()
     private var scanCount = 0
 
@@ -57,7 +57,7 @@ class MainActivity : Activity() {
                     return false
                 }
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    resources.clear(); details.clear(); scanCount = 0
+                    resourceUrls.clear(); details.clear(); scanCount = 0
                     status.text = "পেজ লোড হচ্ছে — স্বয়ংক্রিয় স্ক্যান প্রস্তুত"
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -134,7 +134,7 @@ class MainActivity : Activity() {
                 val o = arr.optJSONObject(i) ?: continue
                 val url = o.optString("url")
                 if (url.startsWith("https://")) {
-                    resources.add(url)
+                    resourceUrls.add(url)
                     details[url] = "${o.optString("type")} • ${o.optLong("size")} bytes"
                 }
             }
@@ -146,16 +146,16 @@ class MainActivity : Activity() {
     }
 
     private fun renderReport() {
-        val scripts = resources.count { it.contains(".js", true) }
-        val jsons = resources.count { it.contains(".json", true) }
-        val apiLike = resources.count { it.contains("/api/", true) || details[it]?.contains("fetch") == true || details[it]?.contains("xmlhttprequest") == true }
+        val scripts = resourceUrls.count { it.contains(".js", true) }
+        val jsons = resourceUrls.count { it.contains(".json", true) }
+        val apiLike = resourceUrls.count { it.contains("/api/", true) || details[it]?.contains("fetch") == true || details[it]?.contains("xmlhttprequest") == true }
         val sb = StringBuilder()
         sb.append("স্বয়ংক্রিয় Resource রিপোর্ট\n")
         sb.append("স্ক্যান আপডেট: $scanCount\n")
-        sb.append("মোট শনাক্ত URL: ${resources.size}\n")
+        sb.append("মোট শনাক্ত URL: ${resourceUrls.size}\n")
         sb.append("JS-ধরনের URL: $scripts\nJSON-ধরনের URL: $jsons\nAPI-ধরনের URL: $apiLike\n\n")
         sb.append("Resource তালিকা (সর্বোচ্চ 100টি):\n")
-        resources.take(100).forEachIndexed { index, url ->
+        resourceUrls.take(100).forEachIndexed { index, url ->
             sb.append("${index + 1}. ${details[url] ?: "resource"}\n$url\n\n")
         }
         sb.append("বিশ্লেষণের সীমা:\n")
@@ -164,7 +164,7 @@ class MainActivity : Activity() {
         sb.append("• URL-এ API শব্দ থাকা মানেই গেমের ফলাফল বা ফিক্সড Crash Point প্রকাশ পেয়েছে—এমন নয়।\n")
         sb.append("• এই সংস্করণ ভবিষ্যৎ Crash Point অনুমান বা betting signal দেয় না।\n")
         report.text = sb.toString()
-        status.text = "অটো স্ক্যান সক্রিয় • ${resources.size}টি Resource URL শনাক্ত"
+        status.text = "অটো স্ক্যান সক্রিয় • ${resourceUrls.size}টি Resource URL শনাক্ত"
     }
 
     override fun onDestroy() {
