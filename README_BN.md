@@ -1,28 +1,19 @@
-# Aviator Analyzer Pro v0.3
+# Aviator Analyzer Pro
 
-## বৈশিষ্ট্য
-- অ্যাপের নিজস্ব WebView browser
-- কেবল HTTPS navigation
-- পেজ লোডের পর এবং পেজ খোলা থাকা অবস্থায় Performance Resource Timing API দিয়ে স্বয়ংক্রিয় Resource URL সংগ্রহ
-- JS/JSON/API-সদৃশ Resource URL-এর সারাংশ
-- প্রতি ৪ সেকেন্ডে দৃশ্যমান পেজ টেক্সটে ফলাফলের তালিকা পর্যবেক্ষণ
-- শনাক্ত করা crash multiplier ফলাফল ডিভাইসে সংরক্ষণ
-- শেষ ১০, ২০, ৫০ ও ১০০টি সংরক্ষিত ফলাফলের পরিসংখ্যান, low/high বণ্টন, streak ও গড়ের প্রবণতা
-- OBSERVE, WAIT, LOW RISK OBSERVATION, HIGH RISK এবং INSUFFICIENT DATA-এর বর্ণনামূলক signal
-- sample size, sample adequacy এবং live monitoring / DATA UNAVAILABLE অবস্থা
+## লাইভ পর্যবেক্ষণ
+- অ্যাপের ভেতরের HTTPS WebView-তে খোলা গেমের দৃশ্যমান পেজ প্রতি সেকেন্ডে পর্যবেক্ষণ করে।
+- পেজে প্রকাশ্যে দৃশ্যমান multiplier, game state এবং সাম্প্রতিক round result শনাক্ত করার চেষ্টা করে।
+- পর্দায় সংক্ষিপ্ত status দেখায়: `LIVE ANALYZING`, `LOW RISK ESTIMATE`, `POSSIBLE HIGH MULTIPLIER`, `WAIT`, `INSUFFICIENT DATA` অথবা `SCREEN NOT DETECTED`।
+- ২০টি শনাক্ত করা completed round না হওয়া পর্যন্ত sample-ভিত্তিক signal দেখায় না। signal-এর সাথে সাম্প্রতিক ফলের ≥2x ঐতিহাসিক হার দেখানো হয়।
+- কোনো random signal বা নিশ্চিত prediction তৈরি করা হয় না। Crash game-এর ফল স্বাধীন ও অনিশ্চিত হতে পারে; ঐতিহাসিক হার পরের round-এর সম্ভাবনা নির্ভরযোগ্যভাবে বলে না।
 
-## গুরুত্বপূর্ণ সীমাবদ্ধতা
-- Resource Timing URL/metadata দেয়; সব Resource body বা source code দেয় না।
-- ফলাফল পর্যবেক্ষণ শুধু পেজে দৃশ্যমান rendered text থেকে হয়; সাইটের অনুমতি-সীমা অতিক্রম, authentication bypass, hidden API বা সুরক্ষিত payload পড়া হয় না।
-- ক্যানভাসে আঁকা, লুকানো বা সাইট দ্বারা সীমাবদ্ধ ফলাফল সংগ্রহ করা সম্ভব নাও হতে পারে; এমন ক্ষেত্রে অ্যাপ DATA UNAVAILABLE দেখায় এবং অনুপস্থিত ফলাফল অনুমান করে না।
-- Cross-origin/CORS, authentication, encryption এবং server-side source সীমাবদ্ধ।
-- এটি অন্য অ্যাপ/Chrome-এর private cache পড়তে পারে না।
-- signal ও পরিসংখ্যান অতীতের নমুনার বর্ণনা মাত্র; এগুলো পরের round অনুমান করে না, betting recommendation নয় এবং কোনো নিশ্চয়তা দেয় না। Sample adequacy ভবিষ্যদ্বাণীর confidence নয়।
-- কোনো ওয়েবসাইটে পাসওয়ার্ড, OTP, পেমেন্ট বা ব্যক্তিগত তথ্য দেবেন না।
-- কেবল আইনসম্মত ও অনুমোদিত সাইট ব্যবহার করুন।
+## সীমাবদ্ধতা
+- পর্যবেক্ষণ কেবল অ্যাপের WebView-তে চলে; অন্য অ্যাপ বা Chrome-এর screen capture করা হয় না।
+- কেবল rendered, দৃশ্যমান পেজের তথ্য ব্যবহৃত হয়। Canvas, inaccessible বা লুকানো game data শনাক্ত নাও হতে পারে। এমন হলে অ্যাপ `SCREEN NOT DETECTED` দেখায়।
+- গেম পেজে প্রবেশাধিকার না থাকলে বা তথ্য পড়া না গেলে কোনো result অনুমান করা হয় না।
+- কেবল অনুমোদিত HTTPS গেম পেজ ব্যবহার করুন। ব্যক্তিগত বা পেমেন্ট তথ্য দেবেন না।
 
 ## Build
-Android Studio-তে project খুলে `./gradlew assembleDebug` চালান।
-
-Debug APK তৈরি হবে `app/build/outputs/apk/debug/app-debug.apk`-এ। GitHub Actions-এর
-`Android APK Build` workflow-ও APK-টি downloadable artifact হিসেবে প্রকাশ করে।
+Android Studio-তে project খুলে `./gradlew assembleDebug` চালান। APK তৈরি হবে
+`app/build/outputs/apk/debug/app-debug.apk`-এ। `Android APK Build` GitHub Actions workflow
+push অথবা manual dispatch-এ APK artifact তৈরি করে।
