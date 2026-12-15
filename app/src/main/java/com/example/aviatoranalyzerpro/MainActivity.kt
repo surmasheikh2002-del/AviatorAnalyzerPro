@@ -1,32 +1,63 @@
 package com.example.aviatoranalyzerpro
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.*
 import android.widget.*
-import android.view.ViewGroup
-import android.graphics.Bitmap
 import org.json.JSONArray
-import org.json.JSONObject
+import kotlin.math.max
 
 class MainActivity : Activity() {
     private lateinit var address: EditText
-    private lateinit var status: TextView
+    private lateinit var monitorStatus: TextView
+    private lateinit var signal: TextView
     private lateinit var report: TextView
     private lateinit var browser: WebView
     private val resourceUrls = linkedSetOf<String>()
     private val details = linkedMapOf<String, String>()
+    private val rounds = mutableListOf<Double>()
+    private var lastSnapshot = emptyList<Double>()
     private var scanCount = 0
+    private var pageLoaded = false
+    private var storageWarning = false
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val monitor = object : Runnable {
+        override fun run() {
+            if (!pageLoaded || isFinishing || isDestroyed) return
+            collectVisibleResults()
+            scanResources()
+            handler.postDelayed(this, MONITOR_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadSavedData()
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
         }
         val heading = TextView(this).apply {
-            text = "Aviator Analyzer Pro  •  v0.2"
+            text = "Aviator Analyzer Pro  •  v0.3"
             textSize = 20f
+        }
+        signal = TextView(this).apply {
+            textSize = 22f
+            setPadding(10, 8, 10, 8)
+            text = "INSUFFICIENT DATA"
+        }
+        monitorStatus = TextView(this).apply {
+            text = if (storageWarning) {
+                "Local history could not be loaded • DATA UNAVAILABLE until new results are recorded"
+            } else {
+                "DATA UNAVAILABLE • Open an authorized HTTPS game page"
+            }
+            textSize = 13f
         }
         address = EditText(this).apply {
             hint = "যেকোনো HTTPS ওয়েবসাইটের লিংক দিন"
@@ -34,7 +65,6 @@ class MainActivity : Activity() {
             textSize = 14f
         }
         val open = Button(this).apply { text = "ওয়েবসাইট খুলুন ও অটো স্ক্যান" }
-        status = TextView(this).apply { text = "অপেক্ষমাণ — HTTPS ওয়েবসাইট খুলুন"; textSize = 13f }
         report = TextView(this).apply {
             text = "স্ক্যান রিপোর্ট এখানে দেখা যাবে।\nশুধু প্রকাশ্য ব্রাউজার Resource পরীক্ষা করা হবে।"
             textSize = 13f
@@ -49,23 +79,46 @@ class MainActivity : Activity() {
             settings.allowContentAccess = false
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val u = request?.url ?: return true
-                    if (u.scheme != "https") {
-                        status.text = "নিরাপত্তার জন্য শুধু HTTPS লিংক অনুমোদিত"
+                    val url = request?.url ?: return true
+                    if (url.scheme != "https") {
+                        monitorStatus.text = "শুধু HTTPS লিংক অনুমোদিত • DATA UNAVAILABLE"
                         return true
                     }
                     return false
                 }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    resourceUrls.clear(); details.clear(); scanCount = 0
-                    status.text = "পেজ লোড হচ্ছে — স্বয়ংক্রিয় স্ক্যান প্রস্তুত"
+                    pageLoaded = false
+                    handler.removeCallbacks(monitor)
+                    resourceUrls.clear()
+                    details.clear()
+                    scanCount = 0
+                    monitorStatus.text = "পেজ লোড হচ্ছে • DATA UNAVAILABLE"
                 }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    status.text = "পেজ লোড হয়েছে — Resource স্ক্যান চলছে"
+                    pageLoaded = true
+                    monitorStatus.text = "LIVE MONITORING • Visible page data is being checked"
                     startAutoScan()
+                    handler.removeCallbacks(monitor)
+                    handler.post(monitor)
                 }
-                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true) status.text = "পেজ লোড হয়নি: ${error?.description}"
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        pageLoaded = false
+                        handler.removeCallbacks(monitor)
+                        monitorStatus.text = "পেজ লোড হয়নি • DATA UNAVAILABLE: ${error?.description ?: "network error"}"
+                    }
+                }
+
+                override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?) {
+                    handler?.cancel()
+                    monitorStatus.text = "নিরাপদ সংযোগ যাচাই ব্যর্থ • DATA UNAVAILABLE"
                 }
             }
             webChromeClient = WebChromeClient()
@@ -81,12 +134,14 @@ class MainActivity : Activity() {
         }
 
         root.addView(heading)
+        root.addView(signal)
+        root.addView(monitorStatus)
         root.addView(address)
         root.addView(open)
-        root.addView(status)
-        root.addView(reportScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(reportScroll, LinearLayout.LayoutParams(-1, 0, 1.2f))
         root.addView(browser, LinearLayout.LayoutParams(-1, 0, 2f))
         setContentView(root)
+        renderAnalysis()
     }
 
     private fun startAutoScan() {
@@ -107,71 +162,278 @@ class MainActivity : Activity() {
               } catch(e) {}
             }
             collect();
-            window.__aaProObserver = new PerformanceObserver(collect);
-            window.__aaProObserver.observe({entryTypes:['resource']});
+            try {
+              window.__aaProObserver = new PerformanceObserver(collect);
+              window.__aaProObserver.observe({entryTypes:['resource']});
+            } catch(e) {}
             return "observer-started";
           })();
         """.trimIndent()
-        browser.evaluateJavascript(js) {
-            // Periodically collect the public Resource Timing entries while this page remains open.
-            browser.postDelayed(object : Runnable {
-                override fun run() {
-                    if (isFinishing || isDestroyed) return
-                    browser.evaluateJavascript(
-                        "(function(){try{return JSON.stringify(Object.values(window.__aaProSeen||{}).slice(0,300));}catch(e){return '[]';}})();"
-                    ) { value -> consumeResults(value) }
-                    browser.postDelayed(this, 4000)
-                }
-            }, 1500)
-        }
+        browser.evaluateJavascript(js, null)
     }
 
-    private fun consumeResults(raw: String?) {
-        try {
-            val decoded = if (raw.isNullOrBlank() || raw == "null") "[]" else org.json.JSONTokener(raw).nextValue().toString()
-            val arr = JSONArray(decoded)
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val url = o.optString("url")
-                if (url.startsWith("https://")) {
-                    resourceUrls.add(url)
-                    details[url] = "${o.optString("type")} • ${o.optLong("size")} bytes"
+    private fun collectVisibleResults() {
+        val js = """
+          (function(){
+            try {
+              const multiplier = /(\d{1,5}(?:[.,]\d{1,2})?)\s*[x×]/gi;
+              const keywords = /\b(history|previous|past rounds?|recent rounds?|results?)\b/i;
+              const nodes = document.body ? document.body.querySelectorAll('body *') : [];
+              const candidates = [];
+              const limit = Math.min(nodes.length, 5000);
+              for (let i = 0; i < limit; i++) {
+                const el = nodes[i];
+                if (!el.getClientRects().length) continue;
+                const text = (el.innerText || '').trim();
+                if (!text || text.length > 2500) continue;
+                const values = [];
+                let match;
+                multiplier.lastIndex = 0;
+                while ((match = multiplier.exec(text)) !== null && values.length < 200) {
+                  const n = Number(match[1].replace(',', '.'));
+                  if (Number.isFinite(n) && n >= 1 && n <= 100000) values.push(n);
                 }
+                if (values.length >= 3 || (values.length >= 1 && keywords.test(text))) {
+                  candidates.push({values:values, textLength:text.length, keyword:keywords.test(text)});
+                }
+              }
+              candidates.sort((a,b) =>
+                (Number(b.keyword) - Number(a.keyword)) ||
+                (b.values.length - a.values.length) ||
+                (a.textLength - b.textLength)
+              );
+              return JSON.stringify(candidates.length ? candidates[0].values : []);
+            } catch(e) { return '[]'; }
+          })();
+        """.trimIndent()
+        browser.evaluateJavascript(js) { value ->
+            try {
+                val decoded = if (value.isNullOrBlank() || value == "null") "[]" else
+                    org.json.JSONTokener(value).nextValue().toString()
+                val array = JSONArray(decoded)
+                val visible = (0 until array.length()).mapNotNull { index ->
+                    array.optDouble(index).takeIf { it.isFinite() && it >= 1.0 && it <= 100000.0 }
+                }
+                if (visible.isNotEmpty()) {
+                    val added = appendNewResults(visible)
+                    monitorStatus.text = if (added > 0) {
+                        "LIVE MONITORING • $added completed result(s) recorded • refresh ${MONITOR_INTERVAL_MS / 1000}s"
+                    } else {
+                        "LIVE MONITORING • Visible results detected • refresh ${MONITOR_INTERVAL_MS / 1000}s"
+                    }
+                } else {
+                    monitorStatus.text =
+                        "DATA UNAVAILABLE • No accessible visible results list detected • refresh ${MONITOR_INTERVAL_MS / 1000}s"
+                }
+                renderAnalysis()
+            } catch (_: Exception) {
+                monitorStatus.text = "DATA UNAVAILABLE • Visible result data could not be read"
             }
-            scanCount++
-            renderReport()
-        } catch (_: Exception) {
-            status.text = "Resource তালিকা পড়া যায়নি; কিছু সাইট সীমাবদ্ধ করতে পারে"
         }
     }
 
-    private fun renderReport() {
-        val scripts = resourceUrls.count { it.contains(".js", true) }
-        val jsons = resourceUrls.count { it.contains(".json", true) }
-        val apiLike = resourceUrls.count { it.contains("/api/", true) || details[it]?.contains("fetch") == true || details[it]?.contains("xmlhttprequest") == true }
-        val sb = StringBuilder()
-        sb.append("স্বয়ংক্রিয় Resource রিপোর্ট\n")
-        sb.append("স্ক্যান আপডেট: $scanCount\n")
-        sb.append("মোট শনাক্ত URL: ${resourceUrls.size}\n")
-        sb.append("JS-ধরনের URL: $scripts\nJSON-ধরনের URL: $jsons\nAPI-ধরনের URL: $apiLike\n\n")
-        sb.append("Resource তালিকা (সর্বোচ্চ 100টি):\n")
-        resourceUrls.take(100).forEachIndexed { index, url ->
-            sb.append("${index + 1}. ${details[url] ?: "resource"}\n$url\n\n")
+    private fun appendNewResults(current: List<Double>): Int {
+        if (current == lastSnapshot) return 0
+        if (lastSnapshot.isEmpty()) {
+            lastSnapshot = current
+            rounds.addAll(current)
+            trimAndSave()
+            return current.size
         }
-        sb.append("বিশ্লেষণের সীমা:\n")
-        sb.append("• এটি Resource URL ও Resource Timing metadata দেখে; সব ফাইলের source code ডাউনলোড/পড়া হয় না।\n")
-        sb.append("• Cross-origin, encrypted, authenticated বা server-side code দেখা নাও যেতে পারে।\n")
-        sb.append("• URL-এ API শব্দ থাকা মানেই গেমের ফলাফল বা ফিক্সড Crash Point প্রকাশ পেয়েছে—এমন নয়।\n")
-        sb.append("• এই সংস্করণ ভবিষ্যৎ Crash Point অনুমান বা betting signal দেয় না।\n")
-        report.text = sb.toString()
-        status.text = "অটো স্ক্যান সক্রিয় • ${resourceUrls.size}টি Resource URL শনাক্ত"
+
+        val appendOverlap = overlap(lastSnapshot, current)
+        val prependOverlap = overlap(current, lastSnapshot)
+        val added = when {
+            current.size >= lastSnapshot.size && current.take(lastSnapshot.size) == lastSnapshot ->
+                current.drop(lastSnapshot.size)
+            appendOverlap > 0 && appendOverlap >= prependOverlap -> current.drop(appendOverlap)
+            prependOverlap > 0 -> current.take(current.size - prependOverlap).asReversed()
+            else -> emptyList()
+        }
+        lastSnapshot = current
+        if (added.isNotEmpty()) {
+            rounds.addAll(added)
+            trimAndSave()
+        } else {
+            saveSnapshot()
+        }
+        return added.size
     }
+
+    private fun overlap(old: List<Double>, new: List<Double>): Int {
+        for (size in minOf(old.size, new.size) downTo 1) {
+            if (old.takeLast(size) == new.take(size)) return size
+        }
+        return 0
+    }
+
+    private fun scanResources() {
+        browser.evaluateJavascript(
+            "(function(){try{return JSON.stringify(Object.values(window.__aaProSeen||{}).slice(0,300));}catch(e){return '[]';}})();"
+        ) { value ->
+            try {
+                val decoded = if (value.isNullOrBlank() || value == "null") "[]" else
+                    org.json.JSONTokener(value).nextValue().toString()
+                val array = JSONArray(decoded)
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val url = item.optString("url")
+                    if (url.startsWith("https://")) {
+                        resourceUrls.add(url)
+                        details[url] = "${item.optString("type")} • ${item.optLong("size")} bytes"
+                    }
+                }
+                scanCount++
+                renderAnalysis()
+            } catch (_: Exception) {
+                monitorStatus.text = "Resource তালিকা পড়া যায়নি; কিছু সাইট সীমাবদ্ধ করতে পারে"
+            }
+        }
+    }
+
+    private fun renderAnalysis() {
+        val latest = rounds.takeLast(10)
+        val signalLabel = when {
+            rounds.size < 10 -> "INSUFFICIENT DATA"
+            latest.count { it < HIGH_MULTIPLIER } >= 8 && rounds.size >= 20 -> "LOW RISK OBSERVATION"
+            latest.count { it >= HIGH_MULTIPLIER } >= 5 -> "HIGH RISK"
+            rounds.takeLast(5).count { it >= HIGH_MULTIPLIER } >= 3 -> "WAIT"
+            else -> "OBSERVE"
+        }
+        signal.text =
+            "$signalLabel\nSample: ${rounds.size} • Analysis confidence: ${minOf(rounds.size, 100)}% (sample adequacy only)"
+
+        val text = StringBuilder()
+        text.append("Statistical signal (descriptive only)\n")
+        text.append("Signal updates when a new completed result is detected.\n")
+        text.append("Displayed analysis confidence reflects sample adequacy only, not prediction confidence. Prior rounds do not predict the next round.\n\n")
+        text.append("Historical analysis\n")
+        for (window in ANALYSIS_WINDOWS) {
+            val values = rounds.takeLast(window)
+            if (values.isEmpty()) {
+                text.append("${window} rounds: no recorded results\n")
+                continue
+            }
+            val low = values.count { it < HIGH_MULTIPLIER }
+            val high = values.size - low
+            val midpoint = values.size / 2
+            val firstAverage = values.take(midpoint).averageOrNull()
+            val recentAverage = values.drop(midpoint).averageOrNull()
+            val trend = if (firstAverage == null || recentAverage == null) "not enough data" else when {
+                recentAverage > firstAverage * 1.05 -> "higher observed average"
+                recentAverage < firstAverage * 0.95 -> "lower observed average"
+                else -> "similar observed average"
+            }
+            text.append(
+                "${window} rounds (n=${values.size}): mean ${format(values.average())}x, " +
+                    "low <2x $low (${percent(low, values.size)}%), high ≥2x $high (${percent(high, values.size)}%)\n"
+            )
+            text.append(
+                "  Current streak: ${currentStreak(values)} • Longest low/high streak: " +
+                    "${longestStreak(values, true)}/${longestStreak(values, false)} • Trend: $trend\n"
+            )
+        }
+        text.append("\nData collection limits\n")
+        text.append("Only visible rendered page text is examined; no hidden API, authenticated payload, or protected data is accessed.\n")
+        text.append("If results are drawn in a canvas, hidden, or blocked by the site, they cannot be collected. No missing result is inferred.\n")
+        text.append("Streaks and trends follow the visible list order, which may not be chronological. Signals describe past samples only; they are not betting recommendations or guaranteed predictions.\n\n")
+        text.append("Automatic Resource report\n")
+        text.append("Scan updates: $scanCount • URLs: ${resourceUrls.size}\n")
+        text.append(
+            "JS-like: ${resourceUrls.count { it.contains(".js", true) }} • " +
+                "JSON-like: ${resourceUrls.count { it.contains(".json", true) }} • " +
+                "API-like: ${resourceUrls.count { it.contains("/api/", true) || details[it]?.contains("fetch") == true || details[it]?.contains("xmlhttprequest") == true }}\n\n"
+        )
+        resourceUrls.take(100).forEachIndexed { index, url ->
+            text.append("${index + 1}. ${details[url] ?: "resource"}\n$url\n\n")
+        }
+        report.text = text.toString()
+    }
+
+    private fun currentStreak(values: List<Double>): String {
+        if (values.isEmpty()) return "none"
+        val isLow = values.last() < HIGH_MULTIPLIER
+        var count = 0
+        for (value in values.asReversed()) {
+            if ((value < HIGH_MULTIPLIER) == isLow) count++ else break
+        }
+        return "${if (isLow) "low" else "high"} × $count"
+    }
+
+    private fun longestStreak(values: List<Double>, low: Boolean): Int {
+        var longest = 0
+        var current = 0
+        values.forEach { value ->
+            if ((value < HIGH_MULTIPLIER) == low) {
+                current++
+                longest = max(longest, current)
+            } else {
+                current = 0
+            }
+        }
+        return longest
+    }
+
+    private fun trimAndSave() {
+        if (rounds.size > MAX_STORED_ROUNDS) {
+            rounds.subList(0, rounds.size - MAX_STORED_ROUNDS).clear()
+        }
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        val values = JSONArray()
+        rounds.forEach(values::put)
+        preferences.edit().putString(KEY_ROUNDS, values.toString()).apply()
+        saveSnapshot()
+    }
+
+    private fun saveSnapshot() {
+        val values = JSONArray()
+        lastSnapshot.forEach(values::put)
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_SNAPSHOT, values.toString())
+            .apply()
+    }
+
+    private fun loadSavedData() {
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        try {
+            val values = JSONArray(preferences.getString(KEY_ROUNDS, "[]"))
+            for (i in 0 until values.length()) {
+                val value = values.optDouble(i)
+                if (value.isFinite() && value >= 1.0 && value <= 100000.0) rounds.add(value)
+            }
+            val snapshot = JSONArray(preferences.getString(KEY_SNAPSHOT, "[]"))
+            lastSnapshot = (0 until snapshot.length()).mapNotNull { index ->
+                snapshot.optDouble(index).takeIf { it.isFinite() && it >= 1.0 && it <= 100000.0 }
+            }
+        } catch (_: Exception) {
+            rounds.clear()
+            lastSnapshot = emptyList()
+            storageWarning = true
+        }
+    }
+
+    private fun percent(part: Int, total: Int): Int = if (total == 0) 0 else (part * 100.0 / total).toInt()
+
+    private fun format(value: Double): String = String.format(java.util.Locale.US, "%.2f", value)
+
+    private fun List<Double>.averageOrNull(): Double? = if (isEmpty()) null else average()
 
     override fun onDestroy() {
+        handler.removeCallbacks(monitor)
         if (::browser.isInitialized) {
             browser.stopLoading()
             browser.destroy()
         }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val PREFERENCES = "aviator_history"
+        private const val KEY_ROUNDS = "rounds"
+        private const val KEY_SNAPSHOT = "last_visible_snapshot"
+        private const val MAX_STORED_ROUNDS = 10000
+        private const val MONITOR_INTERVAL_MS = 4000L
+        private const val HIGH_MULTIPLIER = 2.0
+        private val ANALYSIS_WINDOWS = listOf(10, 20, 50, 100)
     }
 }
