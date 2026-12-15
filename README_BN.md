@@ -15,4 +15,7 @@
 - কেবল আইনসম্মত ও অনুমোদিত সাইট ব্যবহার করুন।
 
 ## Build
-Android Studio-তে project খুলে `:app:assembleDebug` চালান।
+Android Studio-তে project খুলে `./gradlew assembleDebug` চালান।
+
+Debug APK তৈরি হবে `app/build/outputs/apk/debug/app-debug.apk`-এ। GitHub Actions-এর
+`Android APK Build` workflow-ও APK-টি downloadable artifact হিসেবে প্রকাশ করে।
